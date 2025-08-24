@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Classic Chess with Self-Capture and Color Choice</title>
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.12.0/chess.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/chessboard-js/1.0.0/chessboard-1.0.0.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/chessboard-js/1.0.0/chessboard-1.0.0.min.css" />
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            text-align: center;
+            background-color: #f0f0f0;
+        }
+        #board {
+            margin: 20px auto;
+            width: 480px;
+        }
+        #status {
+            font-size: 18px;
+            margin: 10px;
+        }
+        #instructions {
+            max-width: 600px;
+            margin: 20px auto;
+            text-align: left;
+        }
+        #move-input {
+            padding: 5px;
+            font-size: 16px;
+            margin: 10px;
+        }
+        #submit-move, #toggle-music, #toggle-shuffle, #toggle-self-capture, #toggle-color {
+            padding: 5px 10px;
+            font-size: 16px;
+            margin: 5px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Classic Chess with Self-Capture and Color Choice</h1>
+    <div id="instructions">
+        <p><strong>Welcome to Classic Chess with Self-Capture!</strong></p>
+        <p>Choose to play as White or Black. The AI plays the opposite color with random legal moves.</p>
+        <p><strong>Modes:</strong></p>
+        <ul>
+            <li><strong>Standard Mode:</strong> Classic chess setup.</li>
+            <li><strong>Shuffle Mode:</strong> Pieces on the back rank are randomly arranged (like Chess960). King is between two rooks; bishops are on opposite colors.</li>
+            <li><strong>Self-Capture Mode:</strong> You and the AI can capture your own pieces, selected randomly by the AI.</li>
+        </ul>
+        <p><strong>Controls:</strong></p>
+        <ul>
+            <li>Drag pieces to move (including to own pieces in self-capture mode).</li>
+            <li>Enter UCI moves (e.g., e2e4 or e2f3 for self-capture) and click "Submit Move".</li>
+            <li>Click "Toggle Music" to mute/unmute soothing background music.</li>
+            <li>Click "Toggle Shuffle Mode" to switch between standard and shuffle setups (starts new game).</li>
+            <li>Click "Toggle Self-Capture Mode" to enable/disable capturing your own pieces (starts new game).</li>
+            <li>Click "Toggle Color" to switch between playing as White or Black (starts new game).</li>
+        </ul>
+        <p>Rules: Standard chess rules apply, except self-capture mode allows capturing your own pieces. Aim to checkmate the opponent's king or achieve a draw.</p>
+    </div>
+    <div id="board"></div>
+    <div id="status"></div>
+    <input type="text" id="move-input" placeholder="Enter move (e.g., e2e4)">
+    <button id="submit-move">Submit Move</button>
+    <button id="toggle-music">Toggle Music</button>
+    <button id="toggle-shuffle">Toggle Shuffle Mode</button>
+    <button id="toggle-self-capture">Toggle Self-Capture Mode</button>
+    <button id="toggle-color">Play as Black</button>
+    <audio id="background-music" loop autoplay>
+        <source src="https://www.soundhelix.com/examples/mp3/SoundHelix-Song-8.mp3" type="audio/mpeg">
+        Your browser does not support the audio element.
+    </audio>
+    <script>
+        // Chessboard configuration
+        let isShuffleMode = false;
+        let isSelfCaptureMode = false;
+        let playerColor = 'w'; // Default: player is White
+        const boardConfig = {
+            draggable: true,
+            position: 'start',
+            onDragStart: onDragStart,
+            onDrop: onDrop,
+            onSnapEnd: onSnapEnd,
+            pieceTheme: 'https://chessboardjs.com/img/chesspieces/wikipedia/{piece}.png',
+            orientation: 'white'
+        };
+
+        // Initialize chess.js, chessboard.js, and audio
+        const game = new Chess();
+        const board = Chessboard('board', boardConfig);
+        const statusEl = $('#status');
+        const moveInput = $('#move-input');
+        const submitMove = $('#submit-move');
+        const music = $('#background-music')[0];
+        const toggleMusic = $('#toggle-music');
+        const toggleShuffle = $('#toggle-shuffle');
+        const toggleSelfCapture = $('#toggle-self-capture');
+        const toggleColor = $('#toggle-color');
+
+        // Music toggle functionality
+        toggleMusic.on('click', function() {
+            if (music.paused) {
+                music.play();
+                toggleMusic.text('Mute Music');
+            } else {
+                music.pause();
+                toggleMusic.text('Unmute Music');
+            }
+        });
+
+        // Toggle color and reset game
+        toggleColor.on('click', function() {
+            playerColor = playerColor === 'w' ? 'b' : 'w';
+            toggleColor.text(playerColor === 'w' ? 'Play as Black' : 'Play as White');
+            boardConfig.orientation = playerColor === 'w' ? 'white' : 'black';
+            board.orientation(boardConfig.orientation);
+            resetGame();
+            if (playerColor === 'b') {
+                setTimeout(makeAIMove, 250); // AI moves first if player is Black
+            }
+        });
+
+        // Generate a valid Chess960 position
+        function generateChess960Position() {
+            const pieces = ['R', 'N', 'B', 'Q', 'K', 'B', 'N', 'R'];
+            const positions = Array(8).fill(null);
+
+            // Place bishops on opposite colors
+            const lightSquares = [1, 3, 5, 7];
+            const darkSquares = [0, 2, 4, 6];
+            const lightBishopPos = lightSquares[Math.floor(Math.random() * 4)];
+            const darkBishopPos = darkSquares[Math.floor(Math.random() * 4)];
+            positions[lightBishopPos] = 'B';
+            positions[darkBishopPos] = 'B';
+
+            // Place king between two rooks
+            const available = positions.map((p, i) => p === null ? i : -1).filter(i => i >= 0);
+            const rook1Pos = available[Math.floor(Math.random() * available.length)];
+            available.splice(available.indexOf(rook1Pos), 1);
+            positions[rook1Pos] = 'R';
+            const kingPos = available[Math.floor(Math.random() * (available.length - 1))];
+            available.splice(available.indexOf(kingPos), 1);
+            positions[kingPos] = 'K';
+            const rook2Pos = available[Math.floor(Math.random() * available.length)];
+            positions[rook2Pos] = 'R';
+
+            // Place remaining pieces (queen, knights)
+            const remainingPieces = ['Q', 'N', 'N'];
+            let remainingIdx = 0;
+            for (let i = 0; i < 8; i++) {
+                if (positions[i] === null) {
+                    positions[i] = remainingPieces[remainingIdx++];
+                }
+            }
+
+            // Generate FEN for the position
+            const whiteBackRank = positions.join('').toLowerCase();
+            const blackBackRank = positions.join('');
+            return `${whiteBackRank}/pppppppp/8/8/8/8/PPPPPPPP/${blackBackRank} w KQkq - 0 1`;
+        }
+
+        // Toggle shuffle mode and reset game
+        toggleShuffle.on('click', function() {
+            isShuffleMode = !isShuffleMode;
+            toggleShuffle.text(isShuffleMode ? 'Switch to Standard Mode' : 'Switch to Shuffle Mode');
+            resetGame();
+            if (playerColor === 'b') {
+                setTimeout(makeAIMove, 250); // AI moves first if player is Black
+            }
+        });
+
+        // Toggle self-capture mode and reset game
+        toggleSelfCapture.on('click', function() {
+            isSelfCaptureMode = !isSelfCaptureMode;
+            toggleSelfCapture.text(isSelfCaptureMode ? 'Disable Self-Capture Mode' : 'Enable Self-Capture Mode');
+            resetGame();
+            if (playerColor === 'b') {
+                setTimeout(makeAIMove, 250); // AI moves first if player is Black
+            }
+        });
+
+        // Reset game based on current modes
+        function resetGame() {
+            game.reset();
+            if (isShuffleMode) {
+                const fen = generateChess960Position();
+                game.load(fen);
+                board.position(fen);
+            } else {
+                board.position('start');
+            }
+            updateStatus();
+        }
+
+        // Prevent moving opponent's pieces in standard mode
+        function onDragStart(source, piece, position, orientation) {
+            if (game.game_over()) return false;
+            if (!isSelfCaptureMode && piece.search(new RegExp(`^${playerColor === 'w' ? 'b' : 'w'}`)) !== -1) {
+                return false; // Block opponent's pieces unless self-capture mode
+            }
+            return true;
+        }
+
+        // Handle piece drop with self-capture support
+        function onDrop(source, target) {
+            let move = null;
+            if (isSelfCaptureMode) {
+                const sourcePiece = game.get(source);
+                if (sourcePiece && sourcePiece.color === playerColor) {
+                    const targetPiece = game.get(target);
+                    const tempGame = new Chess(game.fen());
+                    if (targetPiece) {
+                        tempGame.remove(target); // Remove target piece to allow move
+                    }
+                    move = tempGame.move({
+                        from: source,
+                        to: target,
+                        promotion: 'q' // Auto-promote to queen
+                    }, { sloppy: true });
+                    if (move) {
+                        if (targetPiece) {
+                            game.remove(target); // Apply removal to actual game
+                        }
+                        game.move({
+                            from: source,
+                            to: target,
+                            promotion: 'q'
+                        }, { sloppy: true });
+                    }
+                }
+            } else {
+                move = game.move({
+                    from: source,
+                    to: target,
+                    promotion: 'q'
+                });
+            }
+
+            if (move === null) return 'snapback';
+            updateStatus();
+            if (game.turn() !== playerColor) {
+                setTimeout(makeAIMove, 250); // AI moves if it's not player's turn
+            }
+        }
+
+        // Update board after move
+        function onSnapEnd() {
+            board.position(game.fen());
+        }
+
+        // AI makes a random legal move, including self-captures
+        function makeAIMove() {
+            if (game.game_over()) return;
+            let possibleMoves = game.moves({ verbose: true });
+            const aiColor = playerColor === 'w' ? 'b' : 'w';
+            if (isSelfCaptureMode) {
+                const allSquares = Object.keys(game.SQUARES).map(key => game.SQUARES[key]);
+                const selfCaptureMoves = [];
+                allSquares.forEach(source => {
+                    const piece = game.get(source);
+                    if (piece && piece.color === aiColor) {
+                        allSquares.forEach(target => {
+                            if (source !== target) {
+                                const targetPiece = game.get(target);
+                                if (targetPiece && targetPiece.color === aiColor) {
+                                    const tempGame = new Chess(game.fen());
+                                    tempGame.remove(target);
+                                    const move = tempGame.move({
+                                        from: source,
+                                        to: target,
+                                        promotion: 'q'
+                                    }, { sloppy: true });
+                                    if (move) {
+                                        selfCaptureMoves.push({
+                                            from: source,
+                                            to: target,
+                                            san: `${source}${target}`,
+                                            color: aiColor
+                                        });
+                                    }
+                                }
+                            }
+                        });
+                    }
+                });
+                possibleMoves = possibleMoves.concat(selfCaptureMoves);
+            }
+            if (possibleMoves.length === 0) return;
+            const randomIdx = Math.floor(Math.random() * possibleMoves.length);
+            const move = possibleMoves[randomIdx];
+            if (isSelfCaptureMode && move.color === aiColor && game.get(move.to)) {
+                game.remove(move.to); // Remove target piece for self-capture
+            }
+            game.move(move.san, { sloppy: true });
+            board.position(game.fen());
+            updateStatus();
+        }
+
+        // Update game status
+        function onSnapEnd() {
+            board.position(game.fen());
+        }
+
+        // Update game status
+        function updateStatus() {
+            let status = '';
+            if (game.in_checkmate()) {
+                status = 'Game over, ' + (game.turn() === 'w' ? 'Black' : 'White') + ' wins!';
+            } else if (game.in_draw()) {
+                status = 'Game over, draw!';
+            } else {
+                status = (game.turn() === 'w' ? 'White' : 'Black') + ' to move';
+                if (game.in_check()) {
+                    status += ', ' + (game.turn() === 'w' ? 'White' : 'Black') + ' is in check';
+                }
+            }
+            status += ` | You play: ${playerColor === 'w' ? 'White' : 'Black'}`;
+            status += ` | Mode: ${isShuffleMode ? 'Shuffle' : 'Standard'} | Self-Capture: ${isSelfCaptureMode ? 'On' : 'Off'}`;
+            statusEl.text(status);
+        }
+
+        // Handle manual move input with self-capture support
+        submitMove.on('click', function() {
+            const moveStr = moveInput.val().trim();
+            let move = null;
+            try {
+                if (isSelfCaptureMode) {
+                    const source = moveStr.slice(0, 2);
+                    const target = moveStr.slice(2, 4);
+                    const sourcePiece = game.get(source);
+                    if (sourcePiece && sourcePiece.color === playerColor) {
+                        const targetPiece = game.get(target);
+                        const tempGame = new Chess(game.fen());
+                        if (targetPiece) {
+                            tempGame.remove(target); // Remove target piece to allow move
+                        }
+                        move = tempGame.move(moveStr, { sloppy: true });
+                        if (move) {
+                            if (targetPiece) {
+                                game.remove(target); // Apply removal to actual game
+                            }
+                            game.move(moveStr, { sloppy: true });
+                        }
+                    }
+                } else {
+                    move = game.move(moveStr, { sloppy: true });
+                }
+                if (move) {
+                    board.position(game.fen());
+                    moveInput.val('');
+                    updateStatus();
+                    if (game.turn() !== playerColor) {
+                        setTimeout(makeAIMove, 250);
+                    }
+                } else {
+                    alert('Illegal move. Try again.');
+                }
+            } catch (e) {
+                alert('Invalid move format. Use UCI (e.g., e2e4).');
+            }
+        });
+
+        // Initialize board
+        updateStatus();
+    </script>
+</body>
+</html>
